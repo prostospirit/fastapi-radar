@@ -21,7 +21,9 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchInput } from "@/components/ui/search-input";
 import { RequestItem } from "@/components/RequestItem";
+import { RefreshIntervalSelect } from "@/components/RefreshIntervalSelect";
 import { useDebounce } from "@/hooks/useDebounce";
+import { useRefreshInterval } from "@/hooks/useRefreshInterval";
 import { Filter, Download, RefreshCw } from "lucide-react";
 import { useDetailDrawer } from "@/context/DetailDrawerContext";
 import { useT } from "@/i18n";
@@ -32,6 +34,8 @@ export function RequestsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [activeTab, setActiveTab] = useState("all");
   const [timeRange, setTimeRange] = useState<number | null>(null); // hours
+  const { refreshInterval, setRefreshInterval, refetchInterval } =
+    useRefreshInterval();
   const { openDetail } = useDetailDrawer();
   const t = useT();
 
@@ -55,7 +59,7 @@ export function RequestsPage() {
 
       return apiClient.getRequests(params);
     },
-    refetchInterval: 5000,
+    refetchInterval,
   });
 
   // Calculate counts for tabs
@@ -117,11 +121,17 @@ export function RequestsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">{t('pages.requests.title')}</h1>
-        <p className="text-muted-foreground">
-          {t('pages.requests.description')}
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">{t('pages.requests.title')}</h1>
+          <p className="text-muted-foreground">
+            {t('pages.requests.description')}
+          </p>
+        </div>
+        <RefreshIntervalSelect
+          value={refreshInterval}
+          onValueChange={setRefreshInterval}
+        />
       </div>
 
       {/* Filters and Actions */}

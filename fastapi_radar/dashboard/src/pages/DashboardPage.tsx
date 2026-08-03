@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { RefreshIntervalSelect } from "@/components/RefreshIntervalSelect";
 import {
   Activity,
   Database,
@@ -24,6 +25,7 @@ import {
   formatDuration,
   getStatusBadgeVariant,
 } from "@/hooks/useMetrics";
+import { useRefreshInterval } from "@/hooks/useRefreshInterval";
 import { Link } from "react-router-dom";
 import { useT } from "@/i18n";
 
@@ -48,33 +50,34 @@ import { Badge } from "@/components/ui/badge";
 
 export function DashboardPage() {
   const [timeRange, setTimeRange] = useState<number>(1); // hours
-  const [autoRefresh] = useState(true);
+  const { refreshInterval, setRefreshInterval, refetchInterval } =
+    useRefreshInterval();
   const { openDetail } = useDetailDrawer();
   const t = useT();
 
   const { data: stats, refetch: refetchStats } = useQuery({
     queryKey: ["stats", timeRange],
     queryFn: () => apiClient.getStats(timeRange),
-    refetchInterval: autoRefresh ? 5000 : false,
+    refetchInterval,
   });
 
   const { data: recentRequests, refetch: refetchRequests } = useQuery({
     queryKey: ["recent-requests"],
     queryFn: () => apiClient.getRequests({ limit: 100 }),
-    refetchInterval: autoRefresh ? 5000 : false,
+    refetchInterval,
   });
 
   const { data: slowQueries, refetch: refetchQueries } = useQuery({
     queryKey: ["slow-queries"],
     queryFn: () =>
       apiClient.getQueries({ slow_only: true, limit: 10, slow_threshold: 100 }),
-    refetchInterval: autoRefresh ? 10000 : false,
+    refetchInterval,
   });
 
   const { data: recentExceptions, refetch: refetchExceptions } = useQuery({
     queryKey: ["recent-exceptions"],
     queryFn: () => apiClient.getExceptions({ limit: 5 }),
-    refetchInterval: autoRefresh ? 10000 : false,
+    refetchInterval,
   });
 
   // Use centralized metrics calculations
@@ -149,6 +152,10 @@ export function DashboardPage() {
               <SelectItem value="168">{t("timeRange.last7Days")}</SelectItem>
             </SelectContent>
           </Select>
+          <RefreshIntervalSelect
+            value={refreshInterval}
+            onValueChange={setRefreshInterval}
+          />
           <Button variant="outline" size="icon" onClick={handleRefreshAll}>
             <RefreshCw className="h-4 w-4" />
           </Button>

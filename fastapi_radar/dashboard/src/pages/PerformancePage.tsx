@@ -9,8 +9,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { RefreshIntervalSelect } from "@/components/RefreshIntervalSelect";
 import { useDetailDrawer } from "@/context/DetailDrawerContext";
 import { useMetrics, formatDuration, formatNumber } from "@/hooks/useMetrics";
+import { useRefreshInterval } from "@/hooks/useRefreshInterval";
 import { useT } from "@/i18n";
 
 // Import new reusable components
@@ -33,7 +35,8 @@ import { Badge } from "@/components/ui/badge";
 
 export function PerformancePage() {
   const [timeRange, setTimeRange] = useState("1h");
-  const [refreshInterval, setRefreshInterval] = useState(5000);
+  const { refreshInterval, setRefreshInterval, refetchInterval } =
+    useRefreshInterval();
   const { openDetail } = useDetailDrawer();
   const t = useT();
 
@@ -43,25 +46,25 @@ export function PerformancePage() {
   const { data: stats } = useQuery({
     queryKey: ["performance-stats", timeRange],
     queryFn: () => apiClient.getStats(timeRangeHours),
-    refetchInterval: refreshInterval,
+    refetchInterval,
   });
 
   const { data: requests } = useQuery({
     queryKey: ["performance-requests", timeRange],
     queryFn: () => apiClient.getRequests({ limit: 100 }),
-    refetchInterval: refreshInterval,
+    refetchInterval,
   });
 
   const { data: queries } = useQuery({
     queryKey: ["performance-queries", timeRange],
     queryFn: () => apiClient.getQueries({ limit: 100 }),
-    refetchInterval: refreshInterval,
+    refetchInterval,
   });
 
   const { data: exceptions } = useQuery({
     queryKey: ["performance-exceptions", timeRange],
     queryFn: () => apiClient.getExceptions({ limit: 100 }),
-    refetchInterval: refreshInterval,
+    refetchInterval,
   });
 
   // Use centralized metrics calculations
@@ -174,22 +177,10 @@ export function PerformancePage() {
               <SelectItem value="7d">{t("timeRange.last7Days")}</SelectItem>
             </SelectContent>
           </Select>
-          <Select
-            value={refreshInterval.toString()}
-            onValueChange={(v) => setRefreshInterval(parseInt(v))}
-          >
-            <SelectTrigger className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="5000">{t("common.refresh")}: 5s</SelectItem>
-              <SelectItem value="10000">{t("common.refresh")}: 10s</SelectItem>
-              <SelectItem value="30000">{t("common.refresh")}: 30s</SelectItem>
-              <SelectItem value="0">
-                {t("common.refresh")}: {t("common.no")}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+          <RefreshIntervalSelect
+            value={refreshInterval}
+            onValueChange={setRefreshInterval}
+          />
         </div>
       </div>
 

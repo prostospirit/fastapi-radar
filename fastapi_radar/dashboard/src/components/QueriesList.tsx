@@ -6,7 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { SearchInput } from "@/components/ui/search-input";
+import { RefreshIntervalSelect } from "@/components/RefreshIntervalSelect";
 import { useDebounce } from "@/hooks/useDebounce";
+import { useRefreshInterval } from "@/hooks/useRefreshInterval";
 import { Clock, Database, AlertCircle } from "lucide-react";
 import { format } from "@/lib/date";
 import { useDetailDrawer } from "@/context/DetailDrawerContext";
@@ -16,6 +18,8 @@ export function QueriesList() {
   const [showSlowOnly, setShowSlowOnly] = useState(false);
   const [slowThreshold, setSlowThreshold] = useState(100);
   const [searchTerm, setSearchTerm] = useState("");
+  const { refreshInterval, setRefreshInterval, refetchInterval } =
+    useRefreshInterval();
   const { openDetail } = useDetailDrawer();
   const t = useT();
 
@@ -30,12 +34,8 @@ export function QueriesList() {
         slow_threshold: slowThreshold,
         search: debouncedSearchTerm || undefined,
       }),
-    refetchInterval: 5000,
+    refetchInterval,
   });
-
-  if (isLoading) {
-    return <div className="text-center py-8">Loading queries...</div>;
-  }
 
   const formatDuration = (ms: number | null) => {
     if (!ms) return "0ms";
@@ -55,7 +55,7 @@ export function QueriesList() {
     <div className="space-y-4">
       {/* Search Input */}
       <SearchInput
-        placeholder={t('database.searchPlaceholder')}
+        placeholder={t("database.searchPlaceholder")}
         value={searchTerm}
         onValueChange={setSearchTerm}
       />
@@ -69,10 +69,10 @@ export function QueriesList() {
               checked={showSlowOnly}
               onCheckedChange={setShowSlowOnly}
             />
-            <Label htmlFor="slow-only">{t('database.showSlowOnly')}</Label>
+            <Label htmlFor="slow-only">{t("database.showSlowOnly")}</Label>
           </div>
           <div className="flex items-center space-x-2">
-            <Label htmlFor="threshold">{t('database.slowThreshold')}:</Label>
+            <Label htmlFor="threshold">{t("database.slowThreshold")}:</Label>
             <Input
               id="threshold"
               type="number"
@@ -82,66 +82,76 @@ export function QueriesList() {
             />
           </div>
         </div>
+        <RefreshIntervalSelect
+          value={refreshInterval}
+          onValueChange={setRefreshInterval}
+        />
       </div>
 
-      <div className="space-y-2">
-        {queries?.map((query: QueryDetail) => (
-          <div
-            key={query.id}
-            className="p-4 border rounded-lg hover:bg-muted/50 cursor-pointer transition-colors"
-            onClick={() => openDetail("request", query.request_id)}
-          >
-            <div className="space-y-2">
-              <div className="flex items-start justify-between">
-                <div className="flex-1 mr-4">
-                  <code className="text-xs bg-muted px-2 py-1 rounded block overflow-x-auto">
-                    {query.sql}
-                  </code>
+      {isLoading ? (
+        <div className="text-center py-8">{t("common.loading")}</div>
+      ) : (
+        <div className="space-y-2">
+          {queries?.map((query: QueryDetail) => (
+            <div
+              key={query.id}
+              className="p-4 border rounded-lg hover:bg-muted/50 cursor-pointer transition-colors"
+              onClick={() => openDetail("request", query.request_id)}
+            >
+              <div className="space-y-2">
+                <div className="flex items-start justify-between">
+                  <div className="flex-1 mr-4">
+                    <code className="text-xs bg-muted px-2 py-1 rounded block overflow-x-auto">
+                      {query.sql}
+                    </code>
+                  </div>
+                  <Badge
+                    variant={getDurationBadgeVariant(query.duration_ms) as any}
+                  >
+                    {formatDuration(query.duration_ms)}
+                  </Badge>
                 </div>
-                <Badge
-                  variant={getDurationBadgeVariant(query.duration_ms) as any}
-                >
-                  {formatDuration(query.duration_ms)}
-                </Badge>
-              </div>
-              <div className="flex items-center space-x-4 text-xs text-muted-foreground">
-                <div className="flex items-center space-x-1">
-                  <Clock className="h-3 w-3" />
-                  <span>{format(query.created_at)}</span>
-                </div>
-                {query.rows_affected !== null && (
+                <div className="flex items-center space-x-4 text-xs text-muted-foreground">
                   <div className="flex items-center space-x-1">
-                    <Database className="h-3 w-3" />
-                    <span>{query.rows_affected} rows</span>
+                    <Clock className="h-3 w-3" />
+                    <span>{format(query.created_at)}</span>
+                  </div>
+                  {query.rows_affected !== null && (
+                    <div className="flex items-center space-x-1">
+                      <Database className="h-3 w-3" />
+                      <span>{query.rows_affected} rows</span>
+                    </div>
+                  )}
+                  {query.connection_name && (
+                    <span className="font-mono">{query.connection_name}</span>
+                  )}
+                  {query.duration_ms && query.duration_ms > slowThreshold && (
+                    <div className="flex items-center space-x-1">
+                      <AlertCircle className="h-3 w-3 text-yellow-500" />
+                      <span className="text-yellow-500">Slow</span>
+                    </div>
+                  )}
+                </div>
+                {query.parameters && query.parameters.length > 0 && (
+                  <div className="text-xs">
+                    <span className="text-muted-foreground">Parameters: </span>
+                    <code className="bg-muted px-1 rounded">
+                      {JSON.stringify(query.parameters)}
+                    </code>
                   </div>
                 )}
-                {query.connection_name && (
-                  <span className="font-mono">{query.connection_name}</span>
-                )}
-                {query.duration_ms && query.duration_ms > slowThreshold && (
-                  <div className="flex items-center space-x-1">
-                    <AlertCircle className="h-3 w-3 text-yellow-500" />
-                    <span className="text-yellow-500">Slow</span>
-                  </div>
-                )}
               </div>
-              {query.parameters && query.parameters.length > 0 && (
-                <div className="text-xs">
-                  <span className="text-muted-foreground">Parameters: </span>
-                  <code className="bg-muted px-1 rounded">
-                    {JSON.stringify(query.parameters)}
-                  </code>
-                </div>
-              )}
             </div>
-          </div>
-        ))}
-        {queries?.length === 0 && (
-          <div className="text-center py-8 text-muted-foreground">
-            {showSlowOnly ? t('database.noSlowQueries') : t('database.noQueries')}
-          </div>
-        )}
-      </div>
+          ))}
+          {queries?.length === 0 && (
+            <div className="text-center py-8 text-muted-foreground">
+              {showSlowOnly
+                ? t("database.noSlowQueries")
+                : t("database.noQueries")}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
