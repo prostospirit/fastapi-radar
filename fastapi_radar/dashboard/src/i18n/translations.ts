@@ -207,6 +207,12 @@ export interface Translations {
       english: string;
       chinese: string;
     };
+    refresh: {
+      title: string;
+      description: string;
+      interval: string;
+      intervalDescription: string;
+    };
   };
 
   // Requests page
@@ -640,6 +646,13 @@ const en: Translations = {
       english: "English",
       chinese: "中文",
     },
+    refresh: {
+      title: "Auto Refresh",
+      description: "Configure how often dashboard data is refreshed",
+      interval: "Refresh Interval",
+      intervalDescription:
+        "Default refresh interval for all dashboard pages. Your choice is saved in this browser.",
+    },
   },
 
   requests: {
@@ -1064,6 +1077,13 @@ const zh: Translations = {
       current: "当前语言",
       english: "English",
       chinese: "中文",
+    },
+    refresh: {
+      title: "自动刷新",
+      description: "配置仪表板数据的刷新频率",
+      interval: "刷新间隔",
+      intervalDescription:
+        "所有仪表板页面的默认刷新间隔。您的选择会保存在此浏览器中。",
     },
   },
 

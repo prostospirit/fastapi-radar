@@ -355,6 +355,21 @@ class Radar:
         </div>
     </div>
     <script>
+        const REFRESH_KEY = 'radar-refresh-interval';
+        const DEFAULT_REFRESH = 5000;
+        const VALID_REFRESH = [0, 5000, 10000, 30000];
+
+        function getRefreshInterval() {{
+            try {{
+                const saved = localStorage.getItem(REFRESH_KEY);
+                if (saved !== null) {{
+                    const parsed = parseInt(saved, 10);
+                    if (VALID_REFRESH.includes(parsed)) return parsed;
+                }}
+            }} catch (e) {{}}
+            return DEFAULT_REFRESH;
+        }}
+
         async function loadStats() {{
             try {{
                 const response = await fetch('/__radar/api/stats?hours=1');
@@ -379,7 +394,10 @@ class Radar:
         }}
 
         loadStats();
-        setInterval(loadStats, 5000);
+        const refreshInterval = getRefreshInterval();
+        if (refreshInterval > 0) {{
+            setInterval(loadStats, refreshInterval);
+        }}
     </script>
 </body>
 </html>

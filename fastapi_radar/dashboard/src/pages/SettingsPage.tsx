@@ -17,20 +17,25 @@ import {
   AlertTriangle,
   Trash2,
   Globe,
+  RefreshCw,
 } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
+import { useRefreshInterval } from "@/hooks/useRefreshInterval";
+import { RefreshIntervalSelect } from "@/components/RefreshIntervalSelect";
 import { useTranslation, useLanguage, Language } from "@/i18n";
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { t } = useTranslation();
   const { language, setLanguage } = useLanguage();
+  const { refreshInterval, setRefreshInterval, refetchInterval } =
+    useRefreshInterval();
 
   // Get real stats for database status
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ["settings-stats"],
     queryFn: () => apiClient.getStats(24 * 7), // Last 7 days
-    refetchInterval: 30000,
+    refetchInterval,
   });
 
   const handleClearData = async () => {
@@ -127,6 +132,31 @@ export function SettingsPage() {
                   <Globe className="mr-2 h-4 w-4" />
                   {t("settings.language.chinese")}
                 </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Auto Refresh */}
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("settings.refresh.title")}</CardTitle>
+            <CardDescription>
+              {t("settings.refresh.description")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>{t("settings.refresh.interval")}</Label>
+              <p className="text-sm text-muted-foreground mb-3">
+                {t("settings.refresh.intervalDescription")}
+              </p>
+              <div className="flex items-center gap-2">
+                <RefreshCw className="h-4 w-4 text-muted-foreground" />
+                <RefreshIntervalSelect
+                  value={refreshInterval}
+                  onValueChange={setRefreshInterval}
+                />
               </div>
             </div>
           </CardContent>
