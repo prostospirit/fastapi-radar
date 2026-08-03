@@ -32,7 +32,8 @@ export function useRefreshInterval() {
     }
   }, []);
 
-  const refetchInterval = refreshInterval > 0 ? refreshInterval : false;
+  const refetchInterval: number | false =
+    refreshInterval > 0 ? refreshInterval : false;
 
   return { refreshInterval, setRefreshInterval, refetchInterval };
 }
