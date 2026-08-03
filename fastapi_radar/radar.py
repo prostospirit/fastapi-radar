@@ -4,6 +4,7 @@ import asyncio
 import multiprocessing
 import os
 import sys
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, List, Optional, Union
@@ -13,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 from .api import create_api_router
 from .capture import QueryCapture
@@ -79,6 +80,10 @@ class Radar:
         self.auth_dependency = auth_dependency
         self.max_body_size = max_body_size
         self.query_capture = None
+        # Serialize sessions when using StaticPool (in-memory DuckDB). File-backed
+        # DuckDB uses NullPool so concurrent dashboard requests each get a connection.
+        self._session_lock = threading.Lock()
+        self._serialize_sessions = False
 
         if dashboard_path not in self.exclude_paths:
             self.exclude_paths.append(dashboard_path)
@@ -90,7 +95,16 @@ class Radar:
             storage_url = os.environ.get("RADAR_STORAGE_URL")
             if storage_url:
                 if "duckdb" in storage_url:
-                    self.storage_engine = create_engine(storage_url, poolclass=StaticPool)
+                    # :memory: must share one connection; file DBs support many.
+                    if ":memory:" in storage_url:
+                        self.storage_engine = create_engine(
+                            storage_url, poolclass=StaticPool
+                        )
+                        self._serialize_sessions = True
+                    else:
+                        self.storage_engine = create_engine(
+                            storage_url, poolclass=NullPool
+                        )
                 else:
                     self.storage_engine = create_engine(storage_url)
             else:
@@ -140,14 +154,17 @@ class Radar:
                         },
                         poolclass=StaticPool,
                     )
+                    self._serialize_sessions = True
                 else:
+                    # NullPool: each session gets its own DuckDB connection so
+                    # parallel dashboard API calls do not nest transactions.
                     self.storage_engine = create_engine(
                         f"duckdb:///{radar_db_path}",
                         connect_args={
                             "read_only": False,
                             "config": {"memory_limit": "500mb"},
                         },
-                        poolclass=StaticPool,
+                        poolclass=NullPool,
                     )
 
         # Check if storage_engine is async or sync
@@ -176,11 +193,20 @@ class Radar:
     @contextmanager
     def get_session(self) -> Session:
         """Get a database session for radar storage."""
-        session = self.SessionLocal()
+        if self._serialize_sessions:
+            self._session_lock.acquire()
         try:
-            yield session
+            session = self.SessionLocal()
+            try:
+                yield session
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
         finally:
-            session.close()
+            if self._serialize_sessions:
+                self._session_lock.release()
 
     def _setup_middleware(self) -> None:
         """Add request capture middleware."""

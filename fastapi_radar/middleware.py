@@ -185,9 +185,9 @@ class RadarMiddleware(BaseHTTPMiddleware):
                     if exception_data:
                         session.add(exception_data)
 
-                # Persist trace data
+                # Persist trace data in the same session (DuckDB cannot nest txs)
                 if trace_ctx and self.tracing_manager:
-                    self.tracing_manager.save_trace_context(trace_ctx)
+                    self.tracing_manager.save_trace_context(trace_ctx, session=session)
 
                 session.commit()
 

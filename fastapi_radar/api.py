@@ -545,9 +545,9 @@ def create_api_router(get_session_context, auth_dependency: Optional[Callable] =
         if not trace:
             raise HTTPException(status_code=404, detail="Trace not found")
 
-        # Fetch waterfall data
+        # Fetch waterfall data using the same session (avoid nested DuckDB txs)
         tracing_manager = TracingManager(lambda: get_session_context())
-        waterfall_spans = tracing_manager.get_waterfall_data(trace_id)
+        waterfall_spans = tracing_manager.get_waterfall_data(trace_id, session=session)
 
         return TraceDetail(
             trace_id=trace.trace_id,
@@ -575,7 +575,7 @@ def create_api_router(get_session_context, auth_dependency: Optional[Callable] =
             raise HTTPException(status_code=404, detail="Trace not found")
 
         tracing_manager = TracingManager(lambda: get_session_context())
-        waterfall_data = tracing_manager.get_waterfall_data(trace_id)
+        waterfall_data = tracing_manager.get_waterfall_data(trace_id, session=session)
 
         return {
             "trace_id": trace_id,

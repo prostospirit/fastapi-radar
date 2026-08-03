@@ -133,22 +133,33 @@ class TracingManager:
     def __init__(self, get_session):
         self.get_session = get_session
 
-    def save_trace_context(self, trace_ctx: TraceContext):
-        """Persist the trace context into the database."""
-        with self.get_session() as session:
-            # Save trace
-            trace_summary = trace_ctx.get_trace_summary()
-            trace = Trace(**trace_summary)
-            session.add(trace)
+    def save_trace_context(
+        self, trace_ctx: TraceContext, session: Optional[Session] = None
+    ):
+        """Persist the trace context into the database.
 
-            # Save spans
-            for span_data in trace_ctx.spans.values():
-                span = Span(**span_data)
-                session.add(span)
+        If ``session`` is provided, use it without opening a nested session
+        (required for DuckDB StaticPool). The caller owns commit/rollback.
+        """
+        if session is not None:
+            self._persist_trace_context(session, trace_ctx)
+            return
 
-            self._save_span_relations(session, trace_ctx)
+        with self.get_session() as owned_session:
+            self._persist_trace_context(owned_session, trace_ctx)
+            owned_session.commit()
 
-            session.commit()
+    def _persist_trace_context(self, session: Session, trace_ctx: TraceContext):
+        """Write trace, spans, and relations using the given session."""
+        trace_summary = trace_ctx.get_trace_summary()
+        trace = Trace(**trace_summary)
+        session.add(trace)
+
+        for span_data in trace_ctx.spans.values():
+            span = Span(**span_data)
+            session.add(span)
+
+        self._save_span_relations(session, trace_ctx)
 
     def _save_span_relations(self, session: Session, trace_ctx: TraceContext):
         """Store parent-child span relations for optimized querying."""
@@ -181,64 +192,82 @@ class TracingManager:
                 )
                 session.add(relation)
 
-    def get_waterfall_data(self, trace_id: str) -> List[Dict[str, Any]]:
+    def get_waterfall_data(
+        self, trace_id: str, session: Optional[Session] = None
+    ) -> List[Dict[str, Any]]:
         """Return data for the waterfall view."""
-        with self.get_session() as session:
-            # Query optimized for DuckDB
-            from sqlalchemy import text
+        if session is not None:
+            return self._load_waterfall_data(session, trace_id)
 
-            waterfall_query = text(
-                """
-                WITH span_timeline AS (
-                    SELECT
-                        s.span_id,
-                        s.parent_span_id,
-                        s.operation_name,
-                        s.service_name,
-                        s.start_time,
-                        s.end_time,
-                        s.duration_ms,
-                        s.status,
-                        s.tags,
-                        COALESCE(r.depth, 0) as depth,
-                        -- Offset relative to trace start (SQLite compatible)
-                        (julianday(s.start_time) - MIN(julianday(s.start_time))
-                            OVER (PARTITION BY s.trace_id)) * 86400000 as offset_ms
-                    FROM radar_spans s
-                    LEFT JOIN radar_span_relations r ON s.span_id = r.child_span_id
-                    WHERE s.trace_id = :trace_id
-                )
-                SELECT * FROM span_timeline
-                ORDER BY offset_ms, depth
+        with self.get_session() as owned_session:
+            return self._load_waterfall_data(owned_session, trace_id)
+
+    def _load_waterfall_data(
+        self, session: Session, trace_id: str
+    ) -> List[Dict[str, Any]]:
+        from sqlalchemy import text
+
+        # Keep SQL dialect-agnostic; compute offsets in Python so both
+        # DuckDB (production) and SQLite (tests) work the same way.
+        waterfall_query = text(
             """
-            )
+            SELECT
+                s.span_id,
+                s.parent_span_id,
+                s.operation_name,
+                s.service_name,
+                s.start_time,
+                s.end_time,
+                s.duration_ms,
+                s.status,
+                s.tags,
+                COALESCE(r.depth, 0) as depth
+            FROM radar_spans s
+            LEFT JOIN radar_span_relations r ON s.span_id = r.child_span_id
+            WHERE s.trace_id = :trace_id
+            ORDER BY s.start_time, depth
+            """
+        )
 
-            result = session.execute(waterfall_query, {"trace_id": trace_id})
+        rows = list(session.execute(waterfall_query, {"trace_id": trace_id}))
+        if not rows:
+            return []
 
-            return [
-                {
-                    "span_id": row.span_id,
-                    "parent_span_id": row.parent_span_id,
-                    "operation_name": row.operation_name,
-                    "service_name": row.service_name,
-                    "start_time": (
-                        row.start_time.isoformat()
-                        if row.start_time and hasattr(row.start_time, "isoformat")
-                        else row.start_time
-                    ),
-                    "end_time": (
-                        row.end_time.isoformat()
-                        if row.end_time and hasattr(row.end_time, "isoformat")
-                        else row.end_time
-                    ),
-                    "duration_ms": row.duration_ms,
-                    "status": row.status,
-                    "tags": row.tags,
-                    "depth": row.depth,
-                    "offset_ms": float(row.offset_ms) if row.offset_ms else 0.0,
-                }
-                for row in result
-            ]
+        start_times = [row.start_time for row in rows if row.start_time is not None]
+        trace_start = min(start_times) if start_times else None
+
+        def offset_ms(start_time: Any) -> float:
+            if start_time is None or trace_start is None:
+                return 0.0
+            try:
+                return (start_time - trace_start).total_seconds() * 1000.0
+            except TypeError:
+                return 0.0
+
+        return [
+            {
+                "span_id": row.span_id,
+                "parent_span_id": row.parent_span_id,
+                "operation_name": row.operation_name,
+                "service_name": row.service_name,
+                "start_time": (
+                    row.start_time.isoformat()
+                    if row.start_time and hasattr(row.start_time, "isoformat")
+                    else row.start_time
+                ),
+                "end_time": (
+                    row.end_time.isoformat()
+                    if row.end_time and hasattr(row.end_time, "isoformat")
+                    else row.end_time
+                ),
+                "duration_ms": row.duration_ms,
+                "status": row.status,
+                "tags": row.tags,
+                "depth": row.depth,
+                "offset_ms": offset_ms(row.start_time),
+            }
+            for row in rows
+        ]
 
 
 def get_current_trace_context() -> Optional[TraceContext]:
