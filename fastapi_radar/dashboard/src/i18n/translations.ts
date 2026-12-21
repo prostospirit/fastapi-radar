@@ -267,6 +267,8 @@ export interface Translations {
       failed: string;
       slow: string;
     };
+    loadingMore: string;
+    endOfList: string;
   };
 
   // Exceptions page
@@ -277,6 +279,8 @@ export interface Translations {
     message: string;
     traceback: string;
     clickToView: string;
+    loadingMore: string;
+    endOfList: string;
   };
 
   // Performance page
@@ -342,6 +346,8 @@ export interface Translations {
     noSlowQueries: string;
     noSlowQueriesShort: string;
     noQueries: string;
+    loadingMore: string;
+    endOfList: string;
   };
 
   detailDrawer: {
@@ -437,6 +443,8 @@ export interface Translations {
     anError: string;
     tryAgain: string;
     noTraces: string;
+    loadingMore: string;
+    endOfList: string;
   };
 
   layout: {
@@ -706,6 +714,8 @@ const en: Translations = {
       failed: "No failed requests",
       slow: "No slow requests",
     },
+    loadingMore: "Loading more requests...",
+    endOfList: "No more requests",
   },
 
   exceptions: {
@@ -715,6 +725,8 @@ const en: Translations = {
     message: "Message",
     traceback: "Traceback",
     clickToView: "Click to view full traceback",
+    loadingMore: "Loading more exceptions...",
+    endOfList: "No more exceptions",
   },
 
   performance: {
@@ -778,6 +790,8 @@ const en: Translations = {
     noSlowQueries: "No slow queries found",
     noSlowQueriesShort: "All fast",
     noQueries: "No queries captured yet",
+    loadingMore: "Loading more queries...",
+    endOfList: "No more queries",
   },
 
   detailDrawer: {
@@ -873,6 +887,8 @@ const en: Translations = {
     anError: "There was an error loading the trace data.",
     tryAgain: "Try again",
     noTraces: "No traces found matching your criteria.",
+    loadingMore: "Loading more traces...",
+    endOfList: "No more traces",
   },
 
   layout: {
@@ -1138,6 +1154,8 @@ const zh: Translations = {
       failed: "没有失败的请求",
       slow: "没有慢请求",
     },
+    loadingMore: "正在加载更多请求...",
+    endOfList: "没有更多请求",
   },
 
   exceptions: {
@@ -1147,6 +1165,8 @@ const zh: Translations = {
     message: "消息",
     traceback: "堆栈跟踪",
     clickToView: "点击查看完整堆栈跟踪",
+    loadingMore: "正在加载更多异常...",
+    endOfList: "没有更多异常",
   },
 
   performance: {
@@ -1210,6 +1230,8 @@ const zh: Translations = {
     noSlowQueries: "未发现慢查询",
     noSlowQueriesShort: "全部快速",
     noQueries: "尚未捕获任何查询",
+    loadingMore: "正在加载更多查询...",
+    endOfList: "没有更多查询",
   },
 
   detailDrawer: {
@@ -1305,6 +1327,8 @@ const zh: Translations = {
     anError: "加载追踪数据时出错",
     tryAgain: "重试",
     noTraces: "未找到匹配条件的追踪记录",
+    loadingMore: "正在加载更多追踪...",
+    endOfList: "没有更多追踪",
   },
 
   layout: {

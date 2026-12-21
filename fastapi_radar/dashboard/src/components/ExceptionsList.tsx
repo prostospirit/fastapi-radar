@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { apiClient, ExceptionDetail } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
 import { RefreshIntervalSelect } from "@/components/RefreshIntervalSelect";
@@ -8,20 +9,65 @@ import { useDetailDrawer } from "@/context/DetailDrawerContext";
 import { useRefreshInterval } from "@/hooks/useRefreshInterval";
 import { useT } from "@/i18n";
 
+const PAGE_SIZE = 50;
+
 export function ExceptionsList() {
   const { openDetail } = useDetailDrawer();
   const { refreshInterval, setRefreshInterval, refetchInterval } =
     useRefreshInterval();
   const t = useT();
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  const { data: exceptions, isLoading } = useQuery({
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
+  } = useInfiniteQuery({
     queryKey: ["exceptions"],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       apiClient.getExceptions({
-        limit: 100,
+        limit: PAGE_SIZE,
+        offset: pageParam,
       }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+      if (lastPage.length < PAGE_SIZE) return undefined;
+      return lastPageParam + lastPage.length;
+    },
     refetchInterval,
   });
+
+  const exceptions = useMemo(() => {
+    const seen = new Set<number>();
+    const items: ExceptionDetail[] = [];
+    for (const page of data?.pages ?? []) {
+      for (const exception of page) {
+        if (seen.has(exception.id)) continue;
+        seen.add(exception.id);
+        items.push(exception);
+      }
+    }
+    return items;
+  }, [data]);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, exceptions.length]);
 
   return (
     <div className="space-y-4">
@@ -35,7 +81,7 @@ export function ExceptionsList() {
         <div className="text-center py-8">{t("common.loading")}</div>
       ) : (
         <div className="space-y-2">
-          {exceptions?.map((exception: ExceptionDetail) => (
+          {exceptions.map((exception: ExceptionDetail) => (
             <div
               key={exception.id}
               className="p-4 border border-destructive/50 rounded-lg hover:bg-muted/50 cursor-pointer transition-colors"
@@ -69,9 +115,20 @@ export function ExceptionsList() {
               </div>
             </div>
           ))}
-          {exceptions?.length === 0 && (
+          {exceptions.length === 0 && (
             <div className="text-center py-8 text-muted-foreground">
               {t("exceptions.noExceptions")}
+            </div>
+          )}
+          <div ref={loadMoreRef} className="h-4" />
+          {isFetchingNextPage && (
+            <div className="text-center py-4 text-sm text-muted-foreground">
+              {t("exceptions.loadingMore")}
+            </div>
+          )}
+          {!hasNextPage && exceptions.length > 0 && !isFetchingNextPage && (
+            <div className="text-center py-4 text-sm text-muted-foreground">
+              {t("exceptions.endOfList")}
             </div>
           )}
         </div>

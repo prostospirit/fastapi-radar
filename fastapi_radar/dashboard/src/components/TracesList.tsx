@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { apiClient, TraceSummary } from "@/api/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,10 +24,11 @@ import {
 } from "lucide-react";
 import { useT } from "@/i18n";
 
-
 interface TracesListProps {
   className?: string;
 }
+
+const PAGE_SIZE = 50;
 
 function formatDuration(ms: number | null): string {
   if (!ms) return "N/A";
@@ -67,6 +68,7 @@ function getStatusVariant(
 export function TracesList({ className }: TracesListProps) {
   const { openDetail } = useDetailDrawer();
   const t = useT();
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const [filters, setFilters] = useState({
     search: "",
@@ -76,31 +78,66 @@ export function TracesList({ className }: TracesListProps) {
     minDuration: 0,
   });
 
-  const [page, setPage] = useState(0);
-  const pageSize = 50;
-
   const {
-    data: traces = [],
+    data,
     isLoading,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ["traces", filters, page],
-    queryFn: () =>
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ["traces", filters],
+    queryFn: ({ pageParam }) =>
       apiClient.getTraces({
-        limit: pageSize,
-        offset: page * pageSize,
+        limit: PAGE_SIZE,
+        offset: pageParam,
         status: filters.status === "all" ? undefined : filters.status,
         service_name: filters.service || undefined,
         min_duration_ms: filters.minDuration || undefined,
         hours: filters.hours,
       }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+      if (lastPage.length < PAGE_SIZE) return undefined;
+      return lastPageParam + lastPage.length;
+    },
     refetchInterval: 30000,
   });
+
+  const traces = useMemo(() => {
+    const seen = new Set<string>();
+    const items: TraceSummary[] = [];
+    for (const page of data?.pages ?? []) {
+      for (const trace of page) {
+        if (seen.has(trace.trace_id)) continue;
+        seen.add(trace.trace_id);
+        items.push(trace);
+      }
+    }
+    return items;
+  }, [data]);
 
   const handleTraceClick = (trace: TraceSummary) => {
     openDetail("trace", trace.trace_id);
   };
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, traces.length, filters]);
 
   if (error) {
     return (
@@ -251,12 +288,15 @@ export function TracesList({ className }: TracesListProps) {
             </div>
           )}
 
-          {/* 分页 */}
-          {traces.length === pageSize && (
-            <div className="p-4 border-t flex justify-center">
-              <Button variant="outline" onClick={() => setPage(page + 1)}>
-                Load more
-              </Button>
+          <div ref={loadMoreRef} className="h-4" />
+          {isFetchingNextPage && (
+            <div className="p-4 text-center text-sm text-muted-foreground">
+              {t("traceslist.loadingMore")}
+            </div>
+          )}
+          {!hasNextPage && traces.length > 0 && !isFetchingNextPage && (
+            <div className="p-4 border-t text-center text-sm text-muted-foreground">
+              {t("traceslist.endOfList")}
             </div>
           )}
         </CardContent>

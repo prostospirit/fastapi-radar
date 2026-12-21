@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { apiClient } from "@/api/client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { apiClient, RequestSummary } from "@/api/client";
 import {
   Card,
   CardContent,
@@ -28,6 +28,23 @@ import { Filter, Download, RefreshCw } from "lucide-react";
 import { useDetailDrawer } from "@/context/DetailDrawerContext";
 import { useT } from "@/i18n";
 
+const PAGE_SIZE = 50;
+
+function getStatusCode(filter: string) {
+  switch (filter) {
+    case "2xx":
+      return 200;
+    case "3xx":
+      return 300;
+    case "4xx":
+      return 400;
+    case "5xx":
+      return 500;
+    default:
+      return undefined;
+  }
+}
+
 export function RequestsPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [methodFilter, setMethodFilter] = useState("all");
@@ -38,15 +55,36 @@ export function RequestsPage() {
     useRefreshInterval();
   const { openDetail } = useDetailDrawer();
   const t = useT();
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const debouncedSearchTerm = useDebounce(searchTerm, 300);
 
-  // Get all requests
-  const { data: allRequests, refetch } = useQuery({
-    queryKey: ["all-requests", statusFilter, methodFilter, debouncedSearchTerm, timeRange],
-    queryFn: () => {
-      const params: any = {
-        limit: 200,
+  const {
+    data,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
+  } = useInfiniteQuery({
+    queryKey: [
+      "all-requests",
+      statusFilter,
+      methodFilter,
+      debouncedSearchTerm,
+      timeRange,
+    ],
+    queryFn: ({ pageParam }) => {
+      const params: {
+        limit: number;
+        offset: number;
+        status_code?: number;
+        method?: string;
+        search?: string;
+        start_time?: string;
+      } = {
+        limit: PAGE_SIZE,
+        offset: pageParam,
         status_code:
           statusFilter !== "all" ? getStatusCode(statusFilter) : undefined,
         method: methodFilter !== "all" ? methodFilter : undefined,
@@ -54,24 +92,44 @@ export function RequestsPage() {
       };
 
       if (timeRange) {
-        params.start_time = new Date(Date.now() - timeRange * 60 * 60 * 1000).toISOString();
+        params.start_time = new Date(
+          Date.now() - timeRange * 60 * 60 * 1000
+        ).toISOString();
       }
 
       return apiClient.getRequests(params);
     },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+      if (lastPage.length < PAGE_SIZE) return undefined;
+      return lastPageParam + lastPage.length;
+    },
     refetchInterval,
   });
 
+  const allRequests = useMemo(() => {
+    const seen = new Set<string>();
+    const items: RequestSummary[] = [];
+    for (const page of data?.pages ?? []) {
+      for (const request of page) {
+        if (seen.has(request.request_id)) continue;
+        seen.add(request.request_id);
+        items.push(request);
+      }
+    }
+    return items;
+  }, [data]);
+
   // Calculate counts for tabs
   const successfulCount =
-    allRequests?.filter(
+    allRequests.filter(
       (r) => r.status_code && r.status_code >= 200 && r.status_code < 300
     ).length || 0;
   const failedCount =
-    allRequests?.filter((r) => r.status_code && r.status_code >= 400).length ||
+    allRequests.filter((r) => r.status_code && r.status_code >= 400).length ||
     0;
   const slowCount =
-    allRequests?.filter((r) => r.duration_ms && r.duration_ms > 500).length ||
+    allRequests.filter((r) => r.duration_ms && r.duration_ms > 500).length ||
     0;
 
   // Filter requests based on active tab
@@ -79,29 +137,14 @@ export function RequestsPage() {
     activeTab === "all"
       ? allRequests
       : activeTab === "successful"
-      ? allRequests?.filter(
+      ? allRequests.filter(
           (r) => r.status_code && r.status_code >= 200 && r.status_code < 300
         )
       : activeTab === "failed"
-      ? allRequests?.filter((r) => r.status_code && r.status_code >= 400)
+      ? allRequests.filter((r) => r.status_code && r.status_code >= 400)
       : activeTab === "slow"
-      ? allRequests?.filter((r) => r.duration_ms && r.duration_ms > 500)
+      ? allRequests.filter((r) => r.duration_ms && r.duration_ms > 500)
       : allRequests;
-
-  const getStatusCode = (filter: string) => {
-    switch (filter) {
-      case "2xx":
-        return 200;
-      case "3xx":
-        return 300;
-      case "4xx":
-        return 400;
-      case "5xx":
-        return 500;
-      default:
-        return undefined;
-    }
-  };
 
   const applyFilters = () => {
     refetch();
@@ -118,6 +161,35 @@ export function RequestsPage() {
       a.click();
     }
   };
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (
+          entries[0]?.isIntersecting &&
+          hasNextPage &&
+          !isFetchingNextPage
+        ) {
+          fetchNextPage();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    filteredRequests.length,
+    activeTab,
+  ]);
+
+  const loadedCountLabel = `${allRequests.length}${hasNextPage ? "+" : ""}`;
 
   return (
     <div className="space-y-6">
@@ -251,9 +323,9 @@ export function RequestsPage() {
         <TabsList>
           <TabsTrigger value="all">
             {t('requests.tabs.all')}
-            {allRequests && allRequests.length > 0 && (
+            {allRequests.length > 0 && (
               <Badge variant="outline" className="ml-2">
-                {allRequests.length}
+                {loadedCountLabel}
               </Badge>
             )}
           </TabsTrigger>
@@ -262,6 +334,7 @@ export function RequestsPage() {
             {successfulCount > 0 && (
               <Badge variant="outline" className="ml-2">
                 {successfulCount}
+                {hasNextPage ? "+" : ""}
               </Badge>
             )}
           </TabsTrigger>
@@ -270,6 +343,7 @@ export function RequestsPage() {
             {failedCount > 0 && (
               <Badge variant="destructive" className="ml-2">
                 {failedCount}
+                {hasNextPage ? "+" : ""}
               </Badge>
             )}
           </TabsTrigger>
@@ -278,6 +352,7 @@ export function RequestsPage() {
             {slowCount > 0 && (
               <Badge variant="secondary" className="ml-2">
                 {slowCount}
+                {hasNextPage ? "+" : ""}
               </Badge>
             )}
           </TabsTrigger>
@@ -301,6 +376,11 @@ export function RequestsPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-2">
+                {isLoading && (
+                  <div className="text-center py-8 text-muted-foreground">
+                    {t("common.loading")}
+                  </div>
+                )}
                 {filteredRequests?.map((request) => (
                   <RequestItem
                     key={request.id}
@@ -308,12 +388,23 @@ export function RequestsPage() {
                     onClick={() => openDetail("request", request.request_id)}
                   />
                 ))}
-                {(!filteredRequests || filteredRequests.length === 0) && (
+                {(!isLoading && (!filteredRequests || filteredRequests.length === 0)) && (
                   <div className="text-center py-8 text-muted-foreground">
                     {activeTab === "all" && t('requests.empty.all')}
                     {activeTab === "successful" && t('requests.empty.successful')}
                     {activeTab === "failed" && t('requests.empty.failed')}
                     {activeTab === "slow" && t('requests.empty.slow')}
+                  </div>
+                )}
+                <div ref={loadMoreRef} className="h-4" />
+                {isFetchingNextPage && (
+                  <div className="text-center py-4 text-sm text-muted-foreground">
+                    {t("requests.loadingMore")}
+                  </div>
+                )}
+                {!hasNextPage && allRequests.length > 0 && !isFetchingNextPage && (
+                  <div className="text-center py-4 text-sm text-muted-foreground">
+                    {t("requests.endOfList")}
                   </div>
                 )}
               </div>

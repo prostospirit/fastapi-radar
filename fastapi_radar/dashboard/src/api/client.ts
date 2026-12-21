@@ -156,7 +156,8 @@ class APIClient {
   }): Promise<RequestSummary[]> {
     const queryParams = new URLSearchParams();
     if (params?.limit) queryParams.append("limit", params.limit.toString());
-    if (params?.offset) queryParams.append("offset", params.offset.toString());
+    if (params?.offset !== undefined)
+      queryParams.append("offset", params.offset.toString());
     if (params?.status_code)
       queryParams.append("status_code", params.status_code.toString());
     if (params?.method) queryParams.append("method", params.method);
@@ -214,7 +215,8 @@ class APIClient {
   }): Promise<QueryDetail[]> {
     const queryParams = new URLSearchParams();
     if (params?.limit) queryParams.append("limit", params.limit.toString());
-    if (params?.offset) queryParams.append("offset", params.offset.toString());
+    if (params?.offset !== undefined)
+      queryParams.append("offset", params.offset.toString());
     if (params?.slow_only)
       queryParams.append("slow_only", params.slow_only.toString());
     if (params?.slow_threshold)
@@ -232,7 +234,8 @@ class APIClient {
   }): Promise<ExceptionDetail[]> {
     const queryParams = new URLSearchParams();
     if (params?.limit) queryParams.append("limit", params.limit.toString());
-    if (params?.offset) queryParams.append("offset", params.offset.toString());
+    if (params?.offset !== undefined)
+      queryParams.append("offset", params.offset.toString());
     if (params?.exception_type)
       queryParams.append("exception_type", params.exception_type);
 
@@ -265,7 +268,8 @@ class APIClient {
   }): Promise<TraceSummary[]> {
     const queryParams = new URLSearchParams();
     if (params?.limit) queryParams.append("limit", params.limit.toString());
-    if (params?.offset) queryParams.append("offset", params.offset.toString());
+    if (params?.offset !== undefined)
+      queryParams.append("offset", params.offset.toString());
     if (params?.status) queryParams.append("status", params.status);
     if (params?.service_name)
       queryParams.append("service_name", params.service_name);

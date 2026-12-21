@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { apiClient, QueryDetail } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,8 @@ import { format } from "@/lib/date";
 import { useDetailDrawer } from "@/context/DetailDrawerContext";
 import { useT } from "@/i18n";
 
+const PAGE_SIZE = 50;
+
 export function QueriesList() {
   const [showSlowOnly, setShowSlowOnly] = useState(false);
   const [slowThreshold, setSlowThreshold] = useState(100);
@@ -22,20 +24,70 @@ export function QueriesList() {
     useRefreshInterval();
   const { openDetail } = useDetailDrawer();
   const t = useT();
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const debouncedSearchTerm = useDebounce(searchTerm, 300);
 
-  const { data: queries, isLoading } = useQuery({
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
+  } = useInfiniteQuery({
     queryKey: ["queries", showSlowOnly, slowThreshold, debouncedSearchTerm],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       apiClient.getQueries({
-        limit: 100,
+        limit: PAGE_SIZE,
+        offset: pageParam,
         slow_only: showSlowOnly,
         slow_threshold: slowThreshold,
         search: debouncedSearchTerm || undefined,
       }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+      if (lastPage.length < PAGE_SIZE) return undefined;
+      return lastPageParam + lastPage.length;
+    },
     refetchInterval,
   });
+
+  const queries = useMemo(() => {
+    const seen = new Set<number>();
+    const items: QueryDetail[] = [];
+    for (const page of data?.pages ?? []) {
+      for (const query of page) {
+        if (seen.has(query.id)) continue;
+        seen.add(query.id);
+        items.push(query);
+      }
+    }
+    return items;
+  }, [data]);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    queries.length,
+    showSlowOnly,
+    debouncedSearchTerm,
+  ]);
 
   const formatDuration = (ms: number | null) => {
     if (!ms) return "0ms";
@@ -92,7 +144,7 @@ export function QueriesList() {
         <div className="text-center py-8">{t("common.loading")}</div>
       ) : (
         <div className="space-y-2">
-          {queries?.map((query: QueryDetail) => (
+          {queries.map((query: QueryDetail) => (
             <div
               key={query.id}
               className="p-4 border rounded-lg hover:bg-muted/50 cursor-pointer transition-colors"
@@ -143,11 +195,22 @@ export function QueriesList() {
               </div>
             </div>
           ))}
-          {queries?.length === 0 && (
+          {queries.length === 0 && (
             <div className="text-center py-8 text-muted-foreground">
               {showSlowOnly
                 ? t("database.noSlowQueries")
                 : t("database.noQueries")}
+            </div>
+          )}
+          <div ref={loadMoreRef} className="h-4" />
+          {isFetchingNextPage && (
+            <div className="text-center py-4 text-sm text-muted-foreground">
+              {t("database.loadingMore")}
+            </div>
+          )}
+          {!hasNextPage && queries.length > 0 && !isFetchingNextPage && (
+            <div className="text-center py-4 text-sm text-muted-foreground">
+              {t("database.endOfList")}
             </div>
           )}
         </div>
